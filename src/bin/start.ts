@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { createDefaultServer } from "../server";
+import { tlsFromEnvironment } from "../server/tls";
 import Pino from "pino";
 import PinoPretty from "pino-pretty";
 
@@ -17,11 +18,17 @@ const logger = Pino(
   }) as any // eslint-disable-line @typescript-eslint/no-explicit-any
 );
 
+let scheme = "http";
+
 createDefaultServer(logger)
   .then((server) => {
     const hostname = process.env.HOST ?? "localhost";
     const port = parseInt(process.env.PORT ?? "9229", 10);
-    return server.start({ hostname, port });
+    const tls = tlsFromEnvironment(process.env);
+    if (tls) {
+      scheme = "https";
+    }
+    return server.start({ hostname, port, tls });
   })
   .then((httpServer) => {
     const address = httpServer.address();
@@ -33,7 +40,7 @@ createDefaultServer(logger)
         ? address
         : `${address.address}:${address.port}`;
 
-    logger.info(`Cognito Local running on http://${url}`);
+    logger.info(`Cognito Local running on ${scheme}://${url}`);
   })
   .catch((err) => {
     logger.error(err);

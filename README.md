@@ -12,6 +12,7 @@ A _Good Enough_ offline emulator for [Amazon Cognito](https://aws.amazon.com/cog
   - [via Docker](#via-docker)
   - [via Node](#via-node)
   - [Using a different port](#using-a-different-port)
+  - [Serving HTTPS](#serving-https)
   - [Updating your application](#updating-your-application)
   - [Creating your first User Pool](#creating-your-first-user-pool)
 - [Configuration](#configuration)
@@ -261,6 +262,25 @@ when you run:
 
 The same can be done in docker-compose with [environment variables](https://docs.docker.com/compose/environment-variables/#set-environment-variables-in-containers)
 and [port binding](https://docs.docker.com/compose/networking/) in compose.
+
+### Serving HTTPS
+
+cognito-local serves plain HTTP by default. To serve HTTPS instead, on the same `HOST` and `PORT`, set both
+`TLS_CERT_FILE` and `TLS_KEY_FILE` to the paths of a PEM certificate chain and its PEM private key:
+
+`TLS_CERT_FILE=/tls/fullchain.pem TLS_KEY_FILE=/tls/privkey.pem cognito-local`
+
+In Docker, mount the files and pass the variables:
+
+`docker run -p9229:9229 -v $(pwd)/tls:/tls -e TLS_CERT_FILE=/tls/fullchain.pem -e TLS_KEY_FILE=/tls/privkey.pem jagregory/cognito-local`
+
+Setting only one of the two variables is an error, and cognito-local does not start.
+
+The URLs cognito-local writes into its responses take the scheme of the request: over HTTPS, the openid
+configuration's `issuer`, `jwks_uri`, `token_endpoint` and `userinfo_endpoint`, and the `iss` of the tokens the
+`/oauth2/token` endpoint issues, start with `https://`, and `/oauth2/userinfo` accepts tokens with that issuer.
+Tokens issued through the API (`InitiateAuth` and the like) take their issuer from `TokenConfig.IssuerDomain` in the
+configuration file instead, which this does not change.
 
 ### Updating your application
 

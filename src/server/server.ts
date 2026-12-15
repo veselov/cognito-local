@@ -2,6 +2,7 @@ import bodyParser from "body-parser";
 import cors from "cors";
 import express from "express";
 import * as http from "http";
+import * as https from "https";
 import type { Logger } from "pino";
 import * as uuid from "uuid";
 import { CognitoError, UnsupportedError } from "../errors";
@@ -15,15 +16,25 @@ import { AppClient } from "../services/appClient";
 import jwt, { JwtPayload, VerifyOptions } from "jsonwebtoken";
 import { emailClaims } from "./emailClaims";
 
+/**
+ * A PEM certificate chain and its private key. When given, the server listens
+ * with TLS, and every URL it writes into its responses starts with https://.
+ */
+export interface TlsOptions {
+  cert: string | Buffer;
+  key: string | Buffer;
+}
+
 export interface ServerOptions {
   port: number;
   hostname: string;
   development: boolean;
+  tls?: TlsOptions;
 }
 
 export interface Server {
   application: any; // eslint-disable-line
-  start(options?: Partial<ServerOptions>): Promise<http.Server>;
+  start(options?: Partial<ServerOptions>): Promise<http.Server | https.Server>;
 }
 
 export const createServer = (
@@ -66,7 +77,7 @@ export const createServer = (
   app.get("/:userPoolId/.well-known/openid-configuration", (req, res) => {
     const proxyHost = req.headers["x-forwarded-host"];
     const host = proxyHost ? proxyHost : req.headers.host;
-    const url = `http://${host}/${req.params.userPoolId}`;
+    const url = `${req.protocol}://${host}/${req.params.userPoolId}`;
 
     res.status(200).json({
       subject_types_supported: ["public", "pairwise"],
@@ -183,14 +194,14 @@ export const createServer = (
       res.status(200).json({
         access_token: jwt.sign(accessToken, PrivateKey.pem, {
           algorithm: "RS256",
-          issuer: `http://${req.headers.host}/${userPoolClient.UserPoolId}`,
+          issuer: `${req.protocol}://${req.headers.host}/${userPoolClient.UserPoolId}`,
           expiresIn: 3600,
           keyid: "CognitoLocal",
         }),
         expiresIn: 3600,
         id_token: jwt.sign(idToken, PrivateKey.pem, {
           algorithm: "RS256",
-          issuer: `http://${req.headers.host}/${userPoolClient.UserPoolId}`,
+          issuer: `${req.protocol}://${req.headers.host}/${userPoolClient.UserPoolId}`,
           expiresIn: 3600,
           keyid: "CognitoLocal",
         }),
@@ -218,7 +229,7 @@ export const createServer = (
 
       const verifyOptions: VerifyOptions = {
         algorithms: ["RS256"],
-        issuer: `http://${req.headers.host}/${userPoolId}`,
+        issuer: `${req.protocol}://${req.headers.host}/${userPoolId}`,
       };
 
       try {
@@ -378,11 +389,16 @@ export const createServer = (
       };
 
       return new Promise((resolve, reject) => {
-        const httpServer = app.listen(
-          actualOptions.port,
-          actualOptions.hostname,
-          () => resolve(httpServer)
-        );
+        const tls = actualOptions.tls;
+        const httpServer = tls
+          ? https
+              .createServer({ cert: tls.cert, key: tls.key }, app)
+              .listen(actualOptions.port, actualOptions.hostname, () =>
+                resolve(httpServer)
+              )
+          : app.listen(actualOptions.port, actualOptions.hostname, () =>
+              resolve(httpServer)
+            );
         httpServer.on("error", reject);
       });
     },
